@@ -1,0 +1,6 @@
+{
+  "name": "JanSetu (जनसेतु)",
+  "description": "Snap it. Report it. Track it until it's fixed. Civic issue reporting and resolution tracking platform for Pune, India.",
+  "requestFramePermissions": ["camera", "geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

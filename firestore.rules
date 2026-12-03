@@ -1,0 +1,312 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'prashikwakode25@gmail.com'
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'role', 'preferredLanguage',
+          'reportsCount', 'supportedCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'role', 'preferredLanguage',
+          'reportsCount', 'supportedCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000)) &&
+        data.role in ['citizen', 'admin'] &&
+        data.preferredLanguage in ['en', 'hi', 'mr'] &&
+        data.reportsCount is int && data.reportsCount >= 0 && data.reportsCount <= 100000 &&
+        data.supportedCount is int && data.supportedCount >= 0 && data.supportedCount <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminDoc(data) {
+      return data.keys().hasAll(['uid', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'grantedAt']) &&
+        isValidId(data.uid) &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'id', 'reporterId', 'reporterName', 'issueType', 'severity',
+          'shortDescription', 'department', 'address', 'ward', 'lat', 'lng',
+          'photoUrl', 'complaintLetter', 'language', 'status',
+          'upvotesCount', 'commentsCount', 'timeline', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'reporterId', 'reporterName', 'issueType', 'severity',
+          'shortDescription', 'department', 'address', 'ward', 'lat', 'lng',
+          'photoUrl', 'afterPhotoUrl', 'complaintLetter', 'language', 'status',
+          'upvotesCount', 'commentsCount', 'timeline', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.reporterId) &&
+        data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 100 &&
+        data.issueType in ['Pothole', 'Garbage', 'Broken Streetlight', 'Water Leak', 'Drainage', 'Illegal Dumping'] &&
+        data.severity in ['low', 'medium', 'high'] &&
+        data.shortDescription is string && data.shortDescription.size() >= 5 && data.shortDescription.size() <= 600 &&
+        data.department in ['Roads', 'Sanitation', 'Electricity', 'Water Supply', 'Drainage'] &&
+        data.address is string && data.address.size() >= 3 && data.address.size() <= 300 &&
+        data.ward is string && data.ward.size() >= 2 && data.ward.size() <= 100 &&
+        data.lat is number && data.lat >= -90 && data.lat <= 90 &&
+        data.lng is number && data.lng >= -180 && data.lng <= 180 &&
+        data.photoUrl is string && data.photoUrl.size() >= 1 && data.photoUrl.size() <= 450000 &&
+        (!('afterPhotoUrl' in data) || (data.afterPhotoUrl is string && data.afterPhotoUrl.size() <= 450000)) &&
+        data.complaintLetter is string && data.complaintLetter.size() >= 10 && data.complaintLetter.size() <= 5000 &&
+        data.language in ['en', 'hi', 'mr'] &&
+        data.status in ['Reported', 'Acknowledged', 'In Progress', 'Fixed'] &&
+        data.upvotesCount is int && data.upvotesCount >= 0 && data.upvotesCount <= 1000000 &&
+        data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 1000000 &&
+        data.timeline is list && data.timeline.size() >= 1 && data.timeline.size() <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUpvote(data) {
+      return data.keys().hasAll(['userId', 'reportId', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'reportId', 'createdAt']) &&
+        isValidId(data.userId) &&
+        isValidId(data.reportId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['reportId', 'userId', 'authorName', 'text', 'isOfficial', 'createdAt']) &&
+        data.keys().hasOnly(['reportId', 'userId', 'authorName', 'text', 'isOfficial', 'createdAt']) &&
+        isValidId(data.reportId) &&
+        isValidId(data.userId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.isOfficial is bool &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        isOwner(userId) &&
+        incoming().uid == userId &&
+        (incoming().role == 'citizen' || isAdmin()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'preferredLanguage',
+              'reportsCount', 'supportedCount', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Strictly isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin();
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'info' &&
+          isValidUserPrivate(incoming()) &&
+          isOwner(userId) &&
+          incoming().uid == userId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'info' &&
+          isValidUserPrivate(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isAdmin() && isValidAdminDoc(incoming()) && incoming().uid == userId;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId);
+      allow list: if true;
+
+      allow create: if isSignedIn() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().id == reportId &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().reporterId == request.auth.uid &&
+            incoming().status == 'Reported' &&
+            incoming().upvotesCount == 0 &&
+            incoming().commentsCount == 0 &&
+            incoming().createdAt == request.time
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Admin status / afterPhoto / resolution update
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'afterPhotoUrl', 'timeline', 'department', 'severity', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Citizen upvote counter sync (atomic with upvotes/{uid}_{reportId})
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['upvotesCount', 'updatedAt']) &&
+            (
+              (
+                incoming().upvotesCount == existing().upvotesCount + 1 &&
+                existsAfter(/databases/$(database)/documents/upvotes/$(request.auth.uid + '_' + reportId))
+              ) ||
+              (
+                incoming().upvotesCount == existing().upvotesCount - 1 &&
+                !existsAfter(/databases/$(database)/documents/upvotes/$(request.auth.uid + '_' + reportId))
+              )
+            )
+          ) ||
+          // Action 3: Citizen comment counter sync (+1)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) &&
+            incoming().commentsCount == existing().commentsCount + 1
+          ) ||
+          // Action 4: Reporter edits description/letter while still Reported (terminal state locked)
+          (
+            isOwner(existing().reporterId) &&
+            existing().status == 'Reported' &&
+            incoming().status == 'Reported' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'shortDescription', 'complaintLetter', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    match /upvotes/{upvoteId} {
+      allow get: if isValidId(upvoteId);
+      allow list: if true;
+
+      allow create: if isSignedIn() &&
+        isValidId(upvoteId) &&
+        isValidUpvote(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        upvoteId == request.auth.uid + '_' + incoming().reportId &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/reports/$(incoming().reportId));
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+        isValidId(upvoteId) &&
+        existing().userId == request.auth.uid;
+    }
+
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if true;
+
+      allow create: if isSignedIn() &&
+        isValidId(commentId) &&
+        isValidComment(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        (incoming().isOfficial == false || isAdmin()) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/reports/$(incoming().reportId));
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+        isValidId(commentId) &&
+        (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}
